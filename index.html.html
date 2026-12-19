@@ -1,0 +1,2058 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>國北教大 AI 行程排程 Agent — 每日動態排程與每週檢視</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans TC', system-ui, -apple-system, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    .tab-btn-active {
+      background-color: #0f172a;
+      color: #ffffff;
+    }
+    .tab-btn-inactive {
+      background-color: transparent;
+      color: #475569;
+    }
+    .tab-btn-inactive:hover {
+      background-color: #e2e8f0;
+      color: #0f172a;
+    }
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-slide-in {
+      animation: slideIn 0.2s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+
+  <!-- Top Navigation Header -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+          <i data-lucide="calendar-clock" class="w-5 h-5"></i>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-sm sm:text-base font-bold text-slate-900 truncate">國北教大 AI 行程排程 Agent</h1>
+          <p id="header-date-label" class="text-[11px] sm:text-xs text-slate-500 truncate">日常行政與效率提升</p>
+        </div>
+      </div>
+
+      <nav class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl shrink-0" aria-label="主分頁切換">
+        <button id="tab-reschedule" type="button" class="tab-btn-active px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-colors whitespace-nowrap">
+          臨時重排
+        </button>
+        <button id="tab-weekly" type="button" class="tab-btn-inactive px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-colors whitespace-nowrap">
+          每週檢視
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
+
+    <!-- Dynamic Week Day Selector Strip -->
+    <div class="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 shadow-sm">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div class="flex items-center gap-2">
+          <button id="btn-prev-week" type="button" title="上一週" class="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 transition-colors">
+            <i data-lucide="chevron-left" class="w-4 h-4"></i>
+          </button>
+          <span id="week-range-label" class="text-xs sm:text-sm font-bold text-slate-900"></span>
+          <button id="btn-next-week" type="button" title="下一週" class="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 transition-colors">
+            <i data-lucide="chevron-right" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="hidden sm:inline-flex items-center gap-1 text-[11px] text-slate-500">
+            <i data-lucide="database" class="w-3.5 h-3.5"></i>
+            本機自動保存一週紀錄
+          </span>
+          <label class="inline-flex items-center gap-1.5 text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1">
+            <span>指定今日</span>
+            <input id="today-override-input" type="date" class="bg-transparent text-xs font-semibold text-slate-800 focus:outline-none">
+          </label>
+          <button id="btn-jump-today" type="button" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition-colors">
+            回到今日
+          </button>
+        </div>
+      </div>
+      <div id="week-day-strip" class="grid grid-cols-7 gap-1.5 sm:gap-2">
+        <!-- Populated by JS -->
+      </div>
+    </div>
+
+    <!-- ==================== VIEW 1: RESCHEDULE WORKBENCH ==================== -->
+    <section id="view-reschedule" class="space-y-5">
+
+      <!-- Quick Disruption Hero Bar -->
+      <div class="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div class="space-y-1">
+            <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-xs font-semibold">
+              <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+              MVP 核心演練：臨時有事，今天怎麼重新排
+            </div>
+            <h2 class="text-base sm:text-lg font-bold text-slate-900">鎖定課程與用餐 → 插入突發事件 → 程式檢查零重疊 → 溢位交給人決定</h2>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <button id="btn-preset-club" type="button" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold shadow-sm transition-colors">
+              <i data-lucide="zap" class="w-4 h-4"></i>
+              模擬插入 16:00 社團會議（1 小時）
+            </button>
+            <button id="btn-reset-demo" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium transition-colors">
+              <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+              重設當日
+            </button>
+          </div>
+        </div>
+
+        <!-- Natural Language + Custom Disruption Input -->
+        <div class="mt-4 pt-4 border-t border-slate-100 grid grid-cols-1 lg:grid-cols-12 gap-3 items-end">
+          <div class="lg:col-span-5">
+            <label for="nl-input" class="block text-xs font-medium text-slate-600 mb-1">自然語言快速輸入（模擬 LLM 語意解析）</label>
+            <div class="flex gap-2">
+              <input id="nl-input" type="text" placeholder="例：16:00 臨時社團會議 1 小時" class="flex-1 min-w-0 px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <button id="btn-nl-parse" type="button" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium whitespace-nowrap transition-colors">
+                解析並重排
+              </button>
+            </div>
+          </div>
+          <div class="lg:col-span-7 grid grid-cols-2 sm:grid-cols-12 gap-2 items-end">
+            <div class="col-span-2 sm:col-span-5">
+              <label for="disrupt-title" class="block text-xs font-medium text-slate-600 mb-1">突發事件名稱</label>
+              <input id="disrupt-title" type="text" placeholder="臨時社團籌備會議" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            </div>
+            <div class="col-span-1 sm:col-span-2">
+              <label for="disrupt-start" class="block text-xs font-medium text-slate-600 mb-1">開始</label>
+              <input id="disrupt-start" type="time" value="16:00" class="w-full px-2 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            </div>
+            <div class="col-span-1 sm:col-span-2">
+              <label for="disrupt-end" class="block text-xs font-medium text-slate-600 mb-1">結束</label>
+              <input id="disrupt-end" type="time" value="17:00" class="w-full px-2 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            </div>
+            <div class="col-span-2 sm:col-span-3">
+              <button id="btn-add-disruption" type="button" class="w-full px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium transition-colors">
+                插入並重排
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Summary KPI Row -->
+      <div id="kpi-row" class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <!-- Populated by JS -->
+      </div>
+
+      <!-- 3-Column Workbench -->
+      <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+
+        <!-- Left Column: Fixed Blocks & Tasks -->
+        <div class="xl:col-span-4 space-y-5">
+
+          <!-- Fixed Locked Blocks Card -->
+          <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="lock" class="w-4 h-4 text-slate-600"></i>
+                固定鎖定時段（不可移動）
+              </h3>
+              <button id="btn-toggle-fixed-form" type="button" class="text-xs font-semibold text-indigo-600 hover:text-indigo-800">
+                + 新增鎖定
+              </button>
+            </div>
+
+            <form id="form-add-fixed" class="hidden mb-3 p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5">
+              <input id="fixed-title" type="text" required placeholder="名稱（例：體育課、家教）" class="w-full px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <div class="grid grid-cols-3 gap-2">
+                <input id="fixed-start" type="time" required value="08:00" class="px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-lg">
+                <input id="fixed-end" type="time" required value="09:00" class="px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-lg">
+                <select id="fixed-category" class="px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-lg">
+                  <option value="課程">課程</option>
+                  <option value="用餐">用餐</option>
+                  <option value="休息">休息</option>
+                </select>
+              </div>
+              <div class="flex justify-end gap-2">
+                <button id="btn-cancel-fixed" type="button" class="px-3 py-1 text-xs text-slate-600 hover:bg-slate-200 rounded-lg">取消</button>
+                <button type="submit" class="px-3 py-1 text-xs font-semibold bg-slate-900 text-white rounded-lg hover:bg-slate-800">加入鎖定</button>
+              </div>
+            </form>
+
+            <div id="fixed-list" class="space-y-2 max-h-64 overflow-y-auto custom-scroll pr-1">
+              <!-- Populated by JS -->
+            </div>
+          </div>
+
+          <!-- Flexible Tasks Card -->
+          <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="list-todo" class="w-4 h-4 text-indigo-600"></i>
+                彈性待辦任務
+              </h3>
+              <button id="btn-toggle-task-form" type="button" class="text-xs font-semibold text-indigo-600 hover:text-indigo-800">
+                + 新增待辦
+              </button>
+            </div>
+            <p class="text-[11px] text-slate-500 mb-3">勾選完成後，數據會自動同步至「每週檢視」進度圖表</p>
+
+            <form id="form-add-task" class="hidden mb-3 p-3 bg-indigo-50/50 rounded-xl border border-indigo-200 space-y-2.5">
+              <input id="task-title" type="text" required placeholder="任務名稱（例：通識閱讀心得）" class="w-full px-3 py-1.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-[11px] text-slate-500 mb-0.5">預估時間（分鐘）</label>
+                  <input id="task-duration" type="number" min="15" max="240" step="15" required value="45" class="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg">
+                </div>
+                <div>
+                  <label class="block text-[11px] text-slate-500 mb-0.5">重要性</label>
+                  <select id="task-priority" class="w-full px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-lg">
+                    <option value="high">高（優先）</option>
+                    <option value="medium" selected>中</option>
+                    <option value="low">低</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label class="block text-[11px] text-slate-500 mb-0.5">截止時間</label>
+                <input id="task-deadline" type="datetime-local" required class="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg">
+              </div>
+              <label class="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                <input id="task-splittable" type="checkbox" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
+                允許系統在需要時拆分成兩段完成
+              </label>
+              <div class="flex justify-end gap-2">
+                <button id="btn-cancel-task" type="button" class="px-3 py-1 text-xs text-slate-600 hover:bg-slate-200 rounded-lg">取消</button>
+                <button type="submit" class="px-3 py-1 text-xs font-semibold bg-indigo-600 text-white rounded-lg hover:bg-indigo-700">加入並重排</button>
+              </div>
+            </form>
+
+            <div id="task-list" class="space-y-2 max-h-96 overflow-y-auto custom-scroll pr-1">
+              <!-- Populated by JS -->
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Middle Column: Schedule Timeline & Diff Table -->
+        <div class="xl:col-span-5 bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h3 id="schedule-heading" class="text-sm font-bold text-slate-900">當日排程結果</h3>
+              <p id="schedule-subtitle" class="text-xs text-slate-500 mt-0.5">原始基準行程，尚未插入突發事件</p>
+            </div>
+            <div class="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs font-medium">
+              <button id="view-mode-timeline" type="button" class="px-2.5 py-1 rounded-md bg-white text-slate-900 shadow-sm">時間軸</button>
+              <button id="view-mode-diff" type="button" class="px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900">前後對照表</button>
+            </div>
+          </div>
+
+          <!-- Active Disruptions Banner -->
+          <div id="active-disruptions-bar" class="hidden mb-4 space-y-2">
+            <!-- Populated by JS -->
+          </div>
+
+          <!-- Legend -->
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] text-slate-600 mb-3 pb-3 border-b border-slate-100">
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-slate-700"></span>鎖定課程/用餐</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-rose-500"></span>突發事件</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500"></span>原時段保留</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-amber-500"></span>已移動</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-sky-200 border border-sky-400"></span>休息緩衝</span>
+          </div>
+
+          <!-- Timeline Container -->
+          <div id="timeline-container" class="space-y-2">
+            <!-- Populated by JS -->
+          </div>
+
+          <!-- Diff Table Container -->
+          <div id="diff-table-container" class="hidden overflow-x-auto">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+
+        <!-- Right Column: Validator & Overflow Decisions -->
+        <div class="xl:col-span-3 space-y-5">
+
+          <!-- Deterministic Validator Report -->
+          <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+            <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2 mb-3">
+              <i data-lucide="shield-check" class="w-4 h-4 text-emerald-600"></i>
+              程式自動核對報告
+            </h3>
+            <div id="validator-report" class="space-y-2.5">
+              <!-- Populated by JS -->
+            </div>
+          </div>
+
+          <!-- Human-in-the-Loop Overflow Panel -->
+          <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="user-check" class="w-4 h-4 text-amber-600"></i>
+                排不下任務（待決定）
+              </h3>
+              <span id="overflow-badge" class="px-2 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-600">0</span>
+            </div>
+            <div id="overflow-panel" class="space-y-3">
+              <!-- Populated by JS -->
+            </div>
+          </div>
+
+          <!-- Decisions Log -->
+          <div id="decisions-log-card" class="hidden bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+            <h3 class="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">已套用的人工決策</h3>
+            <div id="decisions-log" class="space-y-1.5 text-xs text-slate-600"></div>
+          </div>
+
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 2: WEEKLY PROGRESS REVIEW ==================== -->
+    <section id="view-weekly" class="hidden space-y-5">
+      <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 class="text-lg font-bold text-slate-900">每週進度檢視</h2>
+            <p class="text-sm text-slate-500">即時彙整當週每日任務安排、完成率與突發事件，提供下一週時間規劃建議</p>
+          </div>
+          <span id="weekly-badge-range" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-semibold shrink-0"></span>
+        </div>
+
+        <!-- Dynamic Weekly KPIs -->
+        <div id="weekly-kpi-grid" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <!-- Populated by JS -->
+        </div>
+
+        <!-- Chart & Dynamic Next-Week AI Suggestions -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="border border-slate-200 rounded-xl p-4">
+            <h3 class="text-sm font-bold text-slate-900 mb-3">每日計畫 vs. 實際完成時數（小時）</h3>
+            <div class="relative h-72">
+              <canvas id="weeklyChart"></canvas>
+            </div>
+          </div>
+          <div class="border border-slate-200 rounded-xl p-4 flex flex-col justify-between gap-4">
+            <div>
+              <h3 class="text-sm font-bold text-slate-900 mb-3">下週 AI 時間規劃建議（依本週實況計算）</h3>
+              <ul id="weekly-suggestions" class="space-y-3 text-sm text-slate-700">
+                <!-- Populated by JS -->
+              </ul>
+            </div>
+            <p class="text-xs text-slate-400">※ 在「臨時重排」分頁勾選任務完成、新增待辦或順延任務後，此處統計與建議會立即同步更新。</p>
+          </div>
+        </div>
+
+        <!-- 7-Day Review Breakdown Table -->
+        <div class="border border-slate-200 rounded-xl overflow-hidden">
+          <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+            <h3 class="text-sm font-bold text-slate-900">本週七日安排與完成度明細</h3>
+            <span class="text-xs text-slate-500">點擊「檢視／編輯」可切換到該日調整</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase bg-white">
+                  <th class="py-2.5 px-4">日期</th>
+                  <th class="py-2.5 px-3">任務完成度</th>
+                  <th class="py-2.5 px-3">已完成 / 總時數</th>
+                  <th class="py-2.5 px-3">突發 / 溢位</th>
+                  <th class="py-2.5 px-4 text-right">操作</th>
+                </tr>
+              </thead>
+              <tbody id="weekly-breakdown-body">
+                <!-- Populated by JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    // ==================== DATE UTILITIES ====================
+    const WEEKDAY_NAMES = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
+    const STORAGE_KEY = 'ntue_schedule_agent_v2';
+
+    function pad2(n) {
+      return String(n).padStart(2, '0');
+    }
+
+    function toDateKey(dateObj) {
+      return `${dateObj.getFullYear()}-${pad2(dateObj.getMonth() + 1)}-${pad2(dateObj.getDate())}`;
+    }
+
+    function parseDateKey(key) {
+      const [y, m, d] = key.split('-').map(Number);
+      return new Date(y, m - 1, d);
+    }
+
+    function addDaysKey(key, offset) {
+      const d = parseDateKey(key);
+      d.setDate(d.getDate() + offset);
+      return toDateKey(d);
+    }
+
+    function getMondayKey(key) {
+      const d = parseDateKey(key);
+      const day = d.getDay(); // 0=Sun, 1=Mon...
+      const diff = day === 0 ? -6 : 1 - day;
+      d.setDate(d.getDate() + diff);
+      return toDateKey(d);
+    }
+
+    function formatDisplayDate(key) {
+      const d = parseDateKey(key);
+      return `${d.getFullYear()}/${pad2(d.getMonth() + 1)}/${pad2(d.getDate())}（${WEEKDAY_NAMES[d.getDay()]}）`;
+    }
+
+    function formatShortDate(key) {
+      const d = parseDateKey(key);
+      return `${pad2(d.getMonth() + 1)}/${pad2(d.getDate())}`;
+    }
+
+    function getWeekdayShort(key) {
+      const d = parseDateKey(key);
+      return WEEKDAY_NAMES[d.getDay()];
+    }
+
+    function getWeekKeysFromMonday(mondayKey) {
+      return Array.from({ length: 7 }, (_, i) => addDaysKey(mondayKey, i));
+    }
+
+    // ==================== TIME UTILITIES ====================
+    function toMin(hhmm) {
+      const [h, m] = hhmm.split(':').map(Number);
+      return h * 60 + m;
+    }
+
+    function toHHMM(min) {
+      const clamped = Math.max(0, Math.min(24 * 60, Math.round(min)));
+      const h = String(Math.floor(clamped / 60)).padStart(2, '0');
+      const m = String(clamped % 60).padStart(2, '0');
+      return `${h}:${m}`;
+    }
+
+    function formatDeadline(iso) {
+      if (!iso) return '無截止日';
+      const d = iso.replace('T', ' ');
+      const mmdd = d.slice(5, 10).replace('-', '/');
+      const time = d.slice(11, 16);
+      return `${mmdd} ${time}`;
+    }
+
+    function priorityLabel(p) {
+      if (p === 'high') return { text: '高', cls: 'bg-rose-50 text-rose-700 border-rose-200' };
+      if (p === 'medium') return { text: '中', cls: 'bg-amber-50 text-amber-700 border-amber-200' };
+      return { text: '低', cls: 'bg-slate-100 text-slate-600 border-slate-200' };
+    }
+
+    function priorityWeight(p) {
+      return p === 'high' ? 3 : p === 'medium' ? 2 : 1;
+    }
+
+    function loadTodayKey() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed.todayOverride === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.todayOverride)) {
+            return parsed.todayOverride;
+          }
+        }
+      } catch (e) {}
+      return toDateKey(new Date());
+    }
+    let TODAY_KEY = loadTodayKey();
+    const DAY_START = toMin('09:00');
+    const DAY_END = toMin('23:00');
+    const MIN_BREAK = 10;
+
+    // ==================== DEFAULT TEMPLATES PER WEEKDAY ====================
+    function getDefaultFixedForDate(dateKey) {
+      const dow = parseDateKey(dateKey).getDay(); // 0=Sun..6=Sat
+      const common = [
+        { id: `f_lunch_${dateKey}`, title: '午餐與休息', start: '12:00', end: '13:00', category: '用餐' },
+        { id: `f_dinner_${dateKey}`, title: '晚餐與休息', start: '18:00', end: '19:00', category: '用餐' },
+        { id: `f_sleep_${dateKey}`, title: '睡前緩衝與休息', start: '22:30', end: '23:00', category: '休息' }
+      ];
+      const byDay = {
+        1: [
+          { id: `f1_${dateKey}`, title: '國文閱讀與書寫', start: '09:00', end: '11:00', category: '課程' },
+          { id: `f3_${dateKey}`, title: '普通心理學', start: '13:20', end: '15:10', category: '課程' }
+        ],
+        2: [
+          { id: `f1_${dateKey}`, title: '微積分（一）', start: '09:00', end: '12:00', category: '課程' },
+          { id: `f3_${dateKey}`, title: '英文聽講', start: '14:20', end: '16:10', category: '課程' }
+        ],
+        3: [
+          { id: `f1_${dateKey}`, title: '教育社會學', start: '10:10', end: '12:00', category: '課程' },
+          { id: `f3_${dateKey}`, title: '體育課', start: '15:20', end: '17:10', category: '課程' }
+        ],
+        4: [
+          { id: `f1_${dateKey}`, title: '教育心理學', start: '09:00', end: '12:00', category: '課程' },
+          { id: `f3_${dateKey}`, title: '教育概論', start: '13:20', end: '15:10', category: '課程' }
+        ],
+        5: [
+          { id: `f1_${dateKey}`, title: '計算機概論', start: '09:00', end: '11:50', category: '課程' },
+          { id: `f3_${dateKey}`, title: '通識：藝術與生活', start: '13:20', end: '15:10', category: '課程' }
+        ],
+        6: [],
+        0: []
+      };
+      return [...(byDay[dow] || []), ...common].sort((a, b) => toMin(a.start) - toMin(b.start));
+    }
+
+    function createEmptyDayRecord(dateKey) {
+      return {
+        fixedBlocks: getDefaultFixedForDate(dateKey),
+        tasks: [],
+        disruptions: [],
+        deferredTaskIds: [],
+        droppedTaskIds: [],
+        splitAllowedIds: [],
+        decisionsLog: []
+      };
+    }
+
+    function createSeededDayRecord(dateKey, isInitialWeek = false) {
+      const dow = parseDateKey(dateKey).getDay();
+      const nextKey = addDaysKey(dateKey, 1);
+      const next2Key = addDaysKey(dateKey, 2);
+      const isPast = dateKey < TODAY_KEY;
+      const isToday = dateKey === TODAY_KEY;
+
+      const fixedBlocks = getDefaultFixedForDate(dateKey);
+      let tasks = [];
+      let disruptions = [];
+
+      if (dow === 4 || isToday) {
+        // Rich core demo tasks
+        tasks = [
+          {
+            id: `t1_${dateKey}`,
+            title: '教育概論課後重點整理',
+            duration: 40,
+            deadline: `${dateKey}T23:59`,
+            priority: 'high',
+            splittable: false,
+            completed: isPast,
+            origStart: '15:20',
+            origEnd: '16:00'
+          },
+          {
+            id: `t2_${dateKey}`,
+            title: '微積分習題作業',
+            duration: 90,
+            deadline: `${nextKey}T12:00`,
+            priority: 'high',
+            splittable: false,
+            completed: isPast,
+            origStart: '16:15',
+            origEnd: '17:45'
+          },
+          {
+            id: `t3_${dateKey}`,
+            title: '英文期中報告 PPT 草稿',
+            duration: 90,
+            deadline: `${next2Key}T23:59`,
+            priority: 'medium',
+            splittable: false,
+            completed: false,
+            origStart: '19:00',
+            origEnd: '20:30'
+          },
+          {
+            id: `t4_${dateKey}`,
+            title: '普通心理學小考複習',
+            duration: 60,
+            deadline: `${nextKey}T10:00`,
+            priority: 'high',
+            splittable: false,
+            completed: isPast,
+            origStart: '20:45',
+            origEnd: '21:45'
+          },
+          {
+            id: `t5_${dateKey}`,
+            title: '整理宿舍書桌與洗衣',
+            duration: 30,
+            deadline: `${addDaysKey(dateKey, 3)}T23:59`,
+            priority: 'low',
+            splittable: false,
+            completed: isPast,
+            origStart: '21:55',
+            origEnd: '22:25'
+          }
+        ];
+      } else if (isInitialWeek) {
+        if (dow === 1) {
+          tasks = [
+            { id: `t1_${dateKey}`, title: '國文閱讀心得摘要', duration: 60, deadline: `${dateKey}T23:59`, priority: 'medium', splittable: false, completed: isPast, origStart: '15:30', origEnd: '16:30' },
+            { id: `t2_${dateKey}`, title: '普心第三章預習', duration: 60, deadline: `${nextKey}T18:00`, priority: 'high', splittable: false, completed: isPast, origStart: '19:00', origEnd: '20:00' },
+            { id: `t3_${dateKey}`, title: '整理一週待辦清單', duration: 30, deadline: `${dateKey}T23:59`, priority: 'low', splittable: false, completed: isPast, origStart: '20:20', origEnd: '20:50' }
+          ];
+        } else if (dow === 2) {
+          tasks = [
+            { id: `t1_${dateKey}`, title: '微積分例題演練', duration: 75, deadline: `${nextKey}T10:00`, priority: 'high', splittable: false, completed: isPast, origStart: '16:25', origEnd: '17:40' },
+            { id: `t2_${dateKey}`, title: '英文口說簡報練習', duration: 45, deadline: `${next2Key}T14:00`, priority: 'medium', splittable: false, completed: isPast, origStart: '19:00', origEnd: '19:45' }
+          ];
+        } else if (dow === 3) {
+          tasks = [
+            { id: `t1_${dateKey}`, title: '教育社會學文獻筆記', duration: 60, deadline: `${dateKey}T23:59`, priority: 'high', splittable: false, completed: isPast, origStart: '13:15', origEnd: '14:15' },
+            { id: `t2_${dateKey}`, title: '分組報告大綱討論', duration: 60, deadline: `${nextKey}T22:00`, priority: 'medium', splittable: false, completed: isPast, origStart: '19:00', origEnd: '20:00' },
+            { id: `t3_${dateKey}`, title: '社團活動文案初稿', duration: 45, deadline: `${next2Key}T23:59`, priority: 'low', splittable: false, completed: false, origStart: '20:20', origEnd: '21:05' }
+          ];
+        } else if (dow === 5) {
+          tasks = [
+            { id: `t1_${dateKey}`, title: '計概程式練習題', duration: 75, deadline: `${nextKey}T23:59`, priority: 'high', splittable: false, completed: isPast, origStart: '15:30', origEnd: '16:45' },
+            { id: `t2_${dateKey}`, title: '英文報告 PPT 排版修飾', duration: 60, deadline: `${nextKey}T23:59`, priority: 'medium', splittable: false, completed: isPast, origStart: '19:00', origEnd: '20:00' }
+          ];
+        } else if (dow === 6) {
+          tasks = [
+            { id: `t1_${dateKey}`, title: '本週課程筆記總複習', duration: 90, deadline: `${nextKey}T23:59`, priority: 'medium', splittable: false, completed: isPast, origStart: '14:00', origEnd: '15:30' },
+            { id: `t2_${dateKey}`, title: '採買下週生活用品', duration: 45, deadline: `${dateKey}T21:00`, priority: 'low', splittable: false, completed: isPast, origStart: '16:00', origEnd: '16:45' }
+          ];
+        } else if (dow === 0) {
+          tasks = [
+            { id: `t1_${dateKey}`, title: '預習下週微積分章節', duration: 60, deadline: `${addDaysKey(dateKey, 2)}T09:00`, priority: 'medium', splittable: false, completed: false, origStart: '15:00', origEnd: '16:00' },
+            { id: `t2_${dateKey}`, title: '每週進度回顧與排程', duration: 30, deadline: `${dateKey}T22:00`, priority: 'low', splittable: false, completed: false, origStart: '19:30', origEnd: '20:00' }
+          ];
+        }
+      }
+
+      return {
+        fixedBlocks,
+        tasks,
+        disruptions,
+        deferredTaskIds: [],
+        droppedTaskIds: [],
+        splitAllowedIds: [],
+        decisionsLog: []
+      };
+    }
+
+    // ==================== PERSISTENT STATE ====================
+    function loadInitialDays() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object' && parsed.days) {
+            return parsed.days;
+          }
+        }
+      } catch (e) {
+        // Ignore storage errors in sandboxed contexts
+      }
+
+      const days = {};
+      const thisMon = getMondayKey(TODAY_KEY);
+      getWeekKeysFromMonday(thisMon).forEach(k => {
+        days[k] = createSeededDayRecord(k, true);
+      });
+      return days;
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ days: state.days, todayOverride: TODAY_KEY }));
+      } catch (e) {
+        // Ignore storage errors
+      }
+    }
+
+    const state = {
+      activeTab: 'reschedule',
+      viewMode: 'timeline',
+      selectedDate: TODAY_KEY,
+      weekMonday: getMondayKey(TODAY_KEY),
+      days: loadInitialDays(),
+      lastScheduleResult: null,
+      weeklyChartInstance: null
+    };
+
+    function ensureDay(dateKey) {
+      if (!state.days[dateKey]) {
+        state.days[dateKey] = createSeededDayRecord(dateKey, false);
+        saveState();
+      }
+      return state.days[dateKey];
+    }
+
+    function getCurrentDay() {
+      return ensureDay(state.selectedDate);
+    }
+
+    // ==================== TOAST NOTIFICATION ====================
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const styles = {
+        info: 'bg-slate-900 text-white border-slate-700',
+        success: 'bg-emerald-700 text-white border-emerald-600',
+        warning: 'bg-amber-600 text-white border-amber-500',
+        error: 'bg-rose-700 text-white border-rose-600'
+      };
+      el.className = `pointer-events-auto animate-slide-in px-4 py-2.5 rounded-xl border shadow-lg text-xs sm:text-sm font-medium ${styles[type] || styles.info}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transition = 'opacity 0.25s ease';
+        setTimeout(() => el.remove(), 260);
+      }, 3000);
+    }
+
+    // ==================== DETERMINISTIC SCHEDULER ENGINE ====================
+    function runSchedulerForDay(dateKey) {
+      const day = ensureDay(dateKey);
+      const locked = [];
+
+      day.fixedBlocks.forEach(fb => {
+        locked.push({
+          id: fb.id,
+          title: fb.title,
+          startMin: toMin(fb.start),
+          endMin: toMin(fb.end),
+          type: 'fixed',
+          category: fb.category,
+          isRest: fb.category === '用餐' || fb.category === '休息',
+          status: 'locked',
+          origStart: fb.start,
+          origEnd: fb.end
+        });
+      });
+
+      day.disruptions.forEach(d => {
+        locked.push({
+          id: d.id,
+          title: d.title,
+          startMin: toMin(d.start),
+          endMin: toMin(d.end),
+          type: 'disruption',
+          category: '突發事件',
+          isRest: false,
+          status: 'new_locked',
+          origStart: null,
+          origEnd: null
+        });
+      });
+
+      locked.sort((a, b) => a.startMin - b.startMin);
+
+      const scheduled = [...locked];
+      const overflow = [];
+
+      const activeTasks = day.tasks.filter(
+        t => !day.deferredTaskIds.includes(t.id) && !day.droppedTaskIds.includes(t.id)
+      );
+
+      function canPlace(s, e) {
+        if (s < DAY_START || e > DAY_END || e <= s) return false;
+        for (const item of scheduled) {
+          if (s < item.endMin && e > item.startMin) return false;
+          if (!item.isRest) {
+            if (e <= item.startMin && item.startMin - e < MIN_BREAK) return false;
+            if (s >= item.endMin && s - item.endMin < MIN_BREAK) return false;
+          }
+        }
+        return true;
+      }
+
+      function getAvailableSlots() {
+        const sorted = [...scheduled].sort((a, b) => a.startMin - b.startMin);
+        const slots = [];
+        let cursor = DAY_START;
+
+        for (const item of sorted) {
+          if (item.startMin > cursor) {
+            const prevBlock = sorted.filter(x => x.endMin <= cursor).pop();
+            const needStartBuf = prevBlock && !prevBlock.isRest ? MIN_BREAK : 0;
+            const needEndBuf = !item.isRest ? MIN_BREAK : 0;
+            const s = cursor + needStartBuf;
+            const e = item.startMin - needEndBuf;
+            if (e > s) slots.push({ start: s, end: e });
+          }
+          if (item.endMin > cursor) cursor = item.endMin;
+        }
+        if (DAY_END > cursor) {
+          const prevBlock = sorted.filter(x => x.endMin <= cursor).pop();
+          const needStartBuf = prevBlock && !prevBlock.isRest ? MIN_BREAK : 0;
+          const s = cursor + needStartBuf;
+          if (DAY_END > s) slots.push({ start: s, end: DAY_END });
+        }
+        return slots;
+      }
+
+      const isBaselineMode = day.disruptions.length === 0 &&
+                             day.deferredTaskIds.length === 0 &&
+                             day.droppedTaskIds.length === 0 &&
+                             day.splitAllowedIds.length === 0;
+
+      if (isBaselineMode) {
+        const remaining = [];
+        for (const t of activeTasks) {
+          if (t.origStart && t.origEnd && canPlace(toMin(t.origStart), toMin(t.origEnd))) {
+            scheduled.push({
+              id: t.id,
+              taskId: t.id,
+              title: t.title,
+              startMin: toMin(t.origStart),
+              endMin: toMin(t.origEnd),
+              type: 'task',
+              category: '待辦',
+              isRest: false,
+              status: 'kept',
+              deadline: t.deadline,
+              priority: t.priority,
+              completed: !!t.completed,
+              origStart: t.origStart,
+              origEnd: t.origEnd
+            });
+          } else {
+            remaining.push(t);
+          }
+        }
+        placeRemaining(remaining);
+      } else {
+        const remaining = [];
+        const ordered = [...activeTasks].sort((a, b) => {
+          const da = new Date(a.deadline).getTime();
+          const db = new Date(b.deadline).getTime();
+          if (da !== db) return da - db;
+          return priorityWeight(b.priority) - priorityWeight(a.priority);
+        });
+
+        for (const t of ordered) {
+          const allowSplit = t.splittable || day.splitAllowedIds.includes(t.id);
+          if (!allowSplit && t.origStart && t.origEnd && canPlace(toMin(t.origStart), toMin(t.origEnd))) {
+            const isTodayUrgent = t.deadline && t.deadline.startsWith(dateKey);
+            if (isTodayUrgent || t.completed) {
+              scheduled.push({
+                id: t.id,
+                taskId: t.id,
+                title: t.title,
+                startMin: toMin(t.origStart),
+                endMin: toMin(t.origEnd),
+                type: 'task',
+                category: '待辦',
+                isRest: false,
+                status: 'kept',
+                deadline: t.deadline,
+                priority: t.priority,
+                completed: !!t.completed,
+                origStart: t.origStart,
+                origEnd: t.origEnd
+              });
+              continue;
+            }
+          }
+          remaining.push(t);
+        }
+        placeRemaining(remaining);
+      }
+
+      function placeRemaining(remaining) {
+        const sortedRem = [...remaining].sort((a, b) => {
+          const da = new Date(a.deadline).getTime();
+          const db = new Date(b.deadline).getTime();
+          if (da !== db) return da - db;
+          return priorityWeight(b.priority) - priorityWeight(a.priority);
+        });
+
+        for (const t of sortedRem) {
+          const allowSplit = t.splittable || day.splitAllowedIds.includes(t.id);
+          const slots = getAvailableSlots();
+
+          let chosen = null;
+          if (t.duration >= 60 && t.priority === 'high') {
+            chosen = slots.find(sl => sl.start >= toMin('19:00') && (sl.end - sl.start) >= t.duration);
+          }
+          if (!chosen) {
+            chosen = slots.find(sl => (sl.end - sl.start) >= t.duration);
+          }
+
+          if (chosen) {
+            const s = chosen.start;
+            const e = s + t.duration;
+            const isMoved = !(t.origStart === toHHMM(s) && t.origEnd === toHHMM(e));
+            scheduled.push({
+              id: t.id,
+              taskId: t.id,
+              title: t.title,
+              startMin: s,
+              endMin: e,
+              type: 'task',
+              category: '待辦',
+              isRest: false,
+              status: t.origStart ? (isMoved ? 'moved' : 'kept') : 'new_task',
+              deadline: t.deadline,
+              priority: t.priority,
+              completed: !!t.completed,
+              origStart: t.origStart || null,
+              origEnd: t.origEnd || null
+            });
+          } else if (allowSplit) {
+            let left = t.duration;
+            let partIdx = 1;
+            const freshSlots = getAvailableSlots().filter(sl => (sl.end - sl.start) >= 20);
+            for (const sl of freshSlots) {
+              if (left <= 0) break;
+              const chunk = Math.min(left, sl.end - sl.start);
+              if (chunk >= 20) {
+                scheduled.push({
+                  id: `${t.id}_p${partIdx}`,
+                  taskId: t.id,
+                  title: `${t.title}（第 ${partIdx} 段）`,
+                  startMin: sl.start,
+                  endMin: sl.start + chunk,
+                  type: 'task',
+                  category: '拆分',
+                  isRest: false,
+                  status: 'moved',
+                  deadline: t.deadline,
+                  priority: t.priority,
+                  completed: !!t.completed,
+                  origStart: t.origStart || null,
+                  origEnd: t.origEnd || null
+                });
+                left -= chunk;
+                partIdx++;
+              }
+            }
+            if (left > 0) {
+              overflow.push({
+                ...t,
+                remainingDuration: left,
+                reason: `今日已完成 ${t.duration - left} 分鐘，尚餘 ${left} 分鐘需移至明日`
+              });
+            }
+          } else {
+            const maxSlot = slots.reduce((mx, sl) => Math.max(mx, sl.end - sl.start), 0);
+            overflow.push({
+              ...t,
+              remainingDuration: t.duration,
+              reason: `剩餘最大連續空檔僅 ${maxSlot} 分鐘，無法完整排入 ${t.duration} 分鐘任務`
+            });
+          }
+        }
+      }
+
+      scheduled.sort((a, b) => a.startMin - b.startMin);
+
+      const fullTimeline = [];
+      let cursor = DAY_START;
+      for (const item of scheduled) {
+        if (item.startMin > cursor) {
+          const gap = item.startMin - cursor;
+          fullTimeline.push({
+            id: `gap_${cursor}_${item.startMin}`,
+            title: gap >= 25 ? `空白機動時間（${gap} 分）` : `休息緩衝（${gap} 分）`,
+            startMin: cursor,
+            endMin: item.startMin,
+            type: gap >= 25 ? 'free' : 'buffer',
+            status: gap >= 25 ? 'free' : 'buffer',
+            isRest: true
+          });
+        }
+        fullTimeline.push(item);
+        if (item.endMin > cursor) cursor = item.endMin;
+      }
+      if (DAY_END > cursor) {
+        const gap = DAY_END - cursor;
+        fullTimeline.push({
+          id: `gap_${cursor}_${DAY_END}`,
+          title: gap >= 25 ? `空白機動時間（${gap} 分）` : `休息緩衝（${gap} 分）`,
+          startMin: cursor,
+          endMin: DAY_END,
+          type: gap >= 25 ? 'free' : 'buffer',
+          status: gap >= 25 ? 'free' : 'buffer',
+          isRest: true
+        });
+      }
+
+      let overlapCount = 0;
+      const overlapPairs = [];
+      for (let i = 0; i < scheduled.length; i++) {
+        for (let j = i + 1; j < scheduled.length; j++) {
+          const a = scheduled[i], b = scheduled[j];
+          if (a.startMin < b.endMin && b.startMin < a.endMin) {
+            overlapCount++;
+            overlapPairs.push(`${a.title} ↔ ${b.title}`);
+          }
+        }
+      }
+
+      const fixedTotal = day.fixedBlocks.length;
+      const fixedKept = day.fixedBlocks.filter(fb =>
+        scheduled.some(s => s.id === fb.id && s.startMin === toMin(fb.start) && s.endMin === toMin(fb.end))
+      ).length;
+
+      let minBreakObserved = 999;
+      let breakViolations = 0;
+      for (let i = 0; i < scheduled.length - 1; i++) {
+        const curr = scheduled[i];
+        const next = scheduled[i + 1];
+        if (!curr.isRest && !next.isRest) {
+          const gap = next.startMin - curr.endMin;
+          if (gap < minBreakObserved) minBreakObserved = gap;
+          if (gap < MIN_BREAK) breakViolations++;
+        }
+      }
+      if (minBreakObserved === 999) minBreakObserved = MIN_BREAK;
+
+      const urgentCutoff = `${addDaysKey(dateKey, 1)}T12:00`;
+      const urgentTasks = activeTasks.filter(t => t.deadline && t.deadline <= urgentCutoff);
+      const urgentMet = urgentTasks.filter(t =>
+        scheduled.some(s => s.taskId === t.id) && !overflow.some(o => o.id === t.id)
+      ).length;
+
+      const movedCount = scheduled.filter(s => s.status === 'moved').length;
+      const keptCount = scheduled.filter(s => s.status === 'kept').length;
+
+      return {
+        scheduled,
+        fullTimeline,
+        overflow,
+        checks: {
+          overlapCount,
+          overlapPairs,
+          fixedTotal,
+          fixedKept,
+          minBreakObserved,
+          breakViolations,
+          urgentTotal: urgentTasks.length,
+          urgentMet
+        },
+        stats: {
+          movedCount,
+          keptCount,
+          overflowCount: overflow.length,
+          disruptionCount: day.disruptions.length
+        }
+      };
+    }
+
+    // ==================== RENDER FUNCTIONS ====================
+    function renderAll() {
+      const day = getCurrentDay();
+      const res = runSchedulerForDay(state.selectedDate);
+      state.lastScheduleResult = res;
+
+      document.getElementById('header-date-label').textContent = `日常行政與效率提升｜${formatDisplayDate(state.selectedDate)}${state.selectedDate === TODAY_KEY ? '・今日' : ''}`;
+      document.getElementById('schedule-heading').textContent = `當日排程結果（${formatShortDate(state.selectedDate)}）`;
+      const todayInput = document.getElementById('today-override-input');
+      if (todayInput && todayInput.value !== TODAY_KEY) {
+        todayInput.value = TODAY_KEY;
+      }
+
+      const deadlineInput = document.getElementById('task-deadline');
+      if (deadlineInput && !deadlineInput.dataset.touched) {
+        deadlineInput.value = `${addDaysKey(state.selectedDate, 1)}T23:59`;
+      }
+
+      renderWeekStrip();
+      renderKPIs(res, day);
+      renderFixedList(day);
+      renderTaskList(res, day);
+      renderActiveDisruptions(day);
+      renderTimeline(res);
+      renderDiffTable(res);
+      renderValidator(res);
+      renderOverflowPanel(res);
+      renderDecisionsLog(day);
+      renderWeeklyReview();
+
+      if (window.lucide) {
+        lucide.createIcons();
+      }
+    }
+
+    function renderWeekStrip() {
+      const weekKeys = getWeekKeysFromMonday(state.weekMonday);
+      const startDisp = formatShortDate(weekKeys[0]);
+      const endDisp = formatShortDate(weekKeys[6]);
+      const year = parseDateKey(weekKeys[0]).getFullYear();
+
+      document.getElementById('week-range-label').textContent = `${year} 年 ${startDisp} – ${endDisp}`;
+      document.getElementById('weekly-badge-range').textContent = `${year}/${startDisp} – ${endDisp}`;
+
+      const strip = document.getElementById('week-day-strip');
+      strip.innerHTML = weekKeys.map(k => {
+        const d = ensureDay(k);
+        const total = d.tasks.length;
+        const done = d.tasks.filter(t => t.completed).length;
+        const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+        const isSelected = k === state.selectedDate;
+        const isToday = k === TODAY_KEY;
+
+        return `
+          <button data-select-date="${k}" type="button" class="flex flex-col items-center justify-between p-2 rounded-xl border text-center transition-all ${
+            isSelected
+              ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+              : 'bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-200'
+          }">
+            <span class="text-[10px] sm:text-[11px] font-medium ${isSelected ? 'text-indigo-100' : 'text-slate-500'}">${getWeekdayShort(k)}</span>
+            <span class="text-xs sm:text-sm font-bold my-0.5 flex items-center gap-1">
+              ${formatShortDate(k)}
+              ${isToday ? `<span class="w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-amber-300' : 'bg-indigo-600'}" title="今日"></span>` : ''}
+            </span>
+            <div class="w-full h-1 rounded-full mt-1 ${isSelected ? 'bg-white/25' : 'bg-slate-200'} overflow-hidden">
+              <div class="h-full ${isSelected ? 'bg-emerald-300' : 'bg-indigo-500'}" style="width: ${pct}%"></div>
+            </div>
+            <span class="text-[10px] mt-1 ${isSelected ? 'text-indigo-100' : 'text-slate-500'}">${total > 0 ? `${done}/${total}` : '無待辦'}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function renderKPIs(res, day) {
+      const row = document.getElementById('kpi-row');
+      const overlapOk = res.checks.overlapCount === 0;
+      const doneCount = day.tasks.filter(t => t.completed).length;
+      row.innerHTML = `
+        <div class="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-sm">
+          <div class="text-xs text-slate-500">時間重疊衝突</div>
+          <div class="text-xl font-bold mt-0.5 ${overlapOk ? 'text-emerald-600' : 'text-rose-600'}">
+            ${res.checks.overlapCount} 處
+          </div>
+          <div class="text-[11px] text-slate-400 mt-0.5">${overlapOk ? '程式檢查通過' : '需排除衝突'}</div>
+        </div>
+        <div class="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-sm">
+          <div class="text-xs text-slate-500">當日待辦完成度</div>
+          <div class="text-xl font-bold text-indigo-600 mt-0.5">
+            ${doneCount} / ${day.tasks.length}
+          </div>
+          <div class="text-[11px] text-slate-400 mt-0.5">${day.tasks.length > 0 ? `完成率 ${Math.round((doneCount / day.tasks.length) * 100)}%` : '尚未新增待辦'}</div>
+        </div>
+        <div class="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-sm">
+          <div class="text-xs text-slate-500">已調整／移動工作</div>
+          <div class="text-xl font-bold text-amber-600 mt-0.5">
+            ${res.stats.movedCount} 項
+          </div>
+          <div class="text-[11px] text-slate-400 mt-0.5">保留原時段 ${res.stats.keptCount} 項</div>
+        </div>
+        <div class="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-sm">
+          <div class="text-xs text-slate-500">排不下（待人工決定）</div>
+          <div class="text-xl font-bold mt-0.5 ${res.stats.overflowCount > 0 ? 'text-rose-600' : 'text-emerald-600'}">
+            ${res.stats.overflowCount} 項
+          </div>
+          <div class="text-[11px] text-slate-400 mt-0.5">${res.stats.overflowCount > 0 ? '請於右側選擇處理方式' : '全數成功排入'}</div>
+        </div>
+      `;
+    }
+
+    function renderFixedList(day) {
+      const container = document.getElementById('fixed-list');
+      if (day.fixedBlocks.length === 0) {
+        container.innerHTML = `<p class="text-xs text-slate-400 text-center py-3">今日尚無固定時段</p>`;
+        return;
+      }
+      const sorted = [...day.fixedBlocks].sort((a, b) => toMin(a.start) - toMin(b.start));
+      container.innerHTML = sorted.map(fb => {
+        const iconName = fb.category === '課程' ? 'graduation-cap' : fb.category === '用餐' ? 'utensils' : 'moon';
+        return `
+          <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div class="w-7 h-7 rounded-lg bg-slate-200 text-slate-700 flex items-center justify-center shrink-0">
+                <i data-lucide="${iconName}" class="w-3.5 h-3.5"></i>
+              </div>
+              <div class="min-w-0">
+                <div class="text-xs font-semibold text-slate-900 truncate">${fb.title}</div>
+                <div class="text-[11px] text-slate-500">${fb.start} – ${fb.end} ・ ${fb.category}</div>
+              </div>
+            </div>
+            <button data-remove-fixed="${fb.id}" type="button" title="移除" class="p-1 text-slate-400 hover:text-rose-600 rounded-lg transition-colors">
+              <i data-lucide="x" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderTaskList(res, day) {
+      const container = document.getElementById('task-list');
+      if (day.tasks.length === 0) {
+        container.innerHTML = `<p class="text-xs text-slate-400 text-center py-4 border border-dashed border-slate-200 rounded-xl">今日尚無待辦任務，點右上角「+ 新增待辦」開始規劃</p>`;
+        return;
+      }
+      container.innerHTML = day.tasks.map(t => {
+        const p = priorityLabel(t.priority);
+        const isDeferred = day.deferredTaskIds.includes(t.id);
+        const isDropped = day.droppedTaskIds.includes(t.id);
+        const isOverflow = res.overflow.some(o => o.id === t.id);
+        let statusTag = '';
+        if (t.completed) statusTag = '<span class="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-emerald-100 text-emerald-700">已完成</span>';
+        else if (isDeferred) statusTag = '<span class="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-indigo-100 text-indigo-700">已順延明日</span>';
+        else if (isDropped) statusTag = '<span class="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-slate-200 text-slate-600">已忽略</span>';
+        else if (isOverflow) statusTag = '<span class="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-rose-100 text-rose-700">排不下</span>';
+
+        return `
+          <div class="p-2.5 rounded-xl border transition-colors ${
+            t.completed ? 'bg-emerald-50/40 border-emerald-200' :
+            isDeferred || isDropped ? 'bg-slate-50 border-slate-200 opacity-70' :
+            isOverflow ? 'bg-rose-50/40 border-rose-200' : 'bg-white border-slate-200'
+          }">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex items-start gap-2.5 min-w-0">
+                <input data-toggle-complete="${t.id}" type="checkbox" ${t.completed ? 'checked' : ''} class="mt-0.5 w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer shrink-0">
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="text-xs font-semibold ${t.completed ? 'text-slate-500 line-through' : 'text-slate-900'} ${isDropped ? 'line-through' : ''}">${t.title}</span>
+                    ${statusTag}
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2 mt-1 text-[11px] text-slate-500">
+                    <span>${t.duration} 分鐘</span>
+                    <span>截止 ${formatDeadline(t.deadline)}</span>
+                    <span class="px-1.5 py-0.2 rounded border text-[10px] font-semibold ${p.cls}">重要:${p.text}</span>
+                  </div>
+                </div>
+              </div>
+              <button data-remove-task="${t.id}" type="button" title="刪除任務" class="p-1 text-slate-400 hover:text-rose-600 rounded-lg shrink-0">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderActiveDisruptions(day) {
+      const bar = document.getElementById('active-disruptions-bar');
+      const sub = document.getElementById('schedule-subtitle');
+      if (day.disruptions.length === 0) {
+        bar.classList.add('hidden');
+        bar.innerHTML = '';
+        sub.textContent = '原始基準行程，尚未插入突發事件';
+        return;
+      }
+      bar.classList.remove('hidden');
+      sub.textContent = `已插入 ${day.disruptions.length} 項突發事件並完成重新排程與衝突檢查`;
+      bar.innerHTML = day.disruptions.map(d => `
+        <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
+          <span class="flex items-center gap-2">
+            <i data-lucide="alert-circle" class="w-4 h-4 shrink-0"></i>
+            <span>突發鎖定：<strong>${d.title}</strong>（${d.start} – ${d.end}）</span>
+          </span>
+          <button data-remove-disruption="${d.id}" type="button" class="text-rose-600 hover:text-rose-900 underline text-[11px] shrink-0">移除</button>
+        </div>
+      `).join('');
+    }
+
+    function renderTimeline(res) {
+      const container = document.getElementById('timeline-container');
+      container.innerHTML = res.fullTimeline.map(item => {
+        const dur = item.endMin - item.startMin;
+        const startStr = toHHMM(item.startMin);
+        const endStr = toHHMM(item.endMin);
+
+        if (item.type === 'buffer' || item.type === 'free') {
+          return `
+            <div class="flex items-center gap-3 px-3 py-1.5 rounded-lg border border-dashed ${item.type === 'free' ? 'border-slate-300 bg-slate-50 text-slate-600' : 'border-sky-200 bg-sky-50/70 text-sky-700'} text-xs">
+              <span class="font-mono text-[11px] w-24 shrink-0">${startStr}–${endStr}</span>
+              <span class="flex-1 font-medium">${item.title}</span>
+              <span class="text-[10px] px-1.5 py-0.5 rounded bg-white/80 border border-current/10">${item.type === 'free' ? '待分配' : '保護緩衝'}</span>
+            </div>
+          `;
+        }
+
+        let cardCls = 'bg-slate-800 text-white border-slate-700';
+        let badgeHtml = '<span class="px-1.5 py-0.5 rounded bg-white/15 text-[10px] font-semibold">鎖定保留</span>';
+
+        if (item.status === 'new_locked') {
+          cardCls = 'bg-rose-600 text-white border-rose-500 shadow-sm';
+          badgeHtml = '<span class="px-1.5 py-0.5 rounded bg-white/20 text-[10px] font-semibold">新增鎖定</span>';
+        } else if (item.status === 'kept') {
+          cardCls = 'bg-emerald-50 text-emerald-950 border-emerald-200';
+          badgeHtml = '<span class="px-1.5 py-0.5 rounded bg-emerald-200/80 text-emerald-900 text-[10px] font-semibold">原時段保留</span>';
+        } else if (item.status === 'moved') {
+          cardCls = 'bg-amber-50 text-amber-950 border-amber-300';
+          badgeHtml = '<span class="px-1.5 py-0.5 rounded bg-amber-200 text-amber-900 text-[10px] font-semibold">已移動</span>';
+        } else if (item.status === 'new_task') {
+          cardCls = 'bg-indigo-50 text-indigo-950 border-indigo-200';
+          badgeHtml = '<span class="px-1.5 py-0.5 rounded bg-indigo-200 text-indigo-900 text-[10px] font-semibold">新排入</span>';
+        }
+
+        if (item.type === 'task' && item.completed) {
+          badgeHtml = '<span class="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-semibold">已完成</span>';
+        }
+
+        const origNote = (item.status === 'moved' && item.origStart)
+          ? `<div class="text-[11px] opacity-80 mt-0.5">原定 ${item.origStart}–${item.origEnd} → 調整至此</div>`
+          : '';
+        const deadlineNote = item.deadline
+          ? `<span class="text-[11px] opacity-75">截止 ${formatDeadline(item.deadline)}</span>`
+          : `<span class="text-[11px] opacity-75">${item.category}</span>`;
+
+        return `
+          <div class="flex items-start gap-3 px-3.5 py-2.5 rounded-xl border transition-all ${cardCls} ${item.type === 'task' && item.completed ? 'opacity-80' : ''}">
+            <div class="font-mono text-xs font-semibold w-24 shrink-0 pt-0.5">${startStr}–${endStr}</div>
+            <div class="flex-1 min-w-0">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-sm font-bold leading-snug ${item.type === 'task' && item.completed ? 'line-through' : ''}">${item.title}</span>
+                ${badgeHtml}
+              </div>
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-0.5">
+                <span class="text-[11px] opacity-80">${dur} 分鐘</span>
+                ${deadlineNote}
+              </div>
+              ${origNote}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderDiffTable(res) {
+      const container = document.getElementById('diff-table-container');
+      const rows = [];
+
+      res.scheduled.forEach(s => {
+        let origText = '—';
+        if (s.status === 'locked' || s.status === 'kept') origText = `${toHHMM(s.startMin)}–${toHHMM(s.endMin)}`;
+        else if (s.origStart) origText = `${s.origStart}–${s.origEnd}`;
+
+        const badgeMap = {
+          locked: '<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">鎖定保留</span>',
+          new_locked: '<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-700 font-semibold">新增鎖定</span>',
+          kept: '<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold">原時段保留</span>',
+          moved: '<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">已移動</span>',
+          new_task: '<span class="px-2 py-0.5 rounded bg-indigo-100 text-indigo-700 font-semibold">新排入</span>'
+        };
+
+        rows.push(`
+          <tr class="border-b border-slate-100 hover:bg-slate-50">
+            <td class="py-2 px-2 font-mono text-xs text-slate-600 whitespace-nowrap">${origText}</td>
+            <td class="py-2 px-2 font-mono text-xs font-semibold text-slate-900 whitespace-nowrap">${toHHMM(s.startMin)}–${toHHMM(s.endMin)}</td>
+            <td class="py-2 px-2 text-xs font-medium text-slate-900 ${s.type === 'task' && s.completed ? 'line-through text-slate-500' : ''}">${s.title}</td>
+            <td class="py-2 px-2 text-[11px] whitespace-nowrap">${s.type === 'task' && s.completed ? '<span class="px-2 py-0.5 rounded bg-emerald-600 text-white font-semibold">已完成</span>' : (badgeMap[s.status] || '')}</td>
+          </tr>
+        `);
+      });
+
+      res.overflow.forEach(o => {
+        rows.push(`
+          <tr class="border-b border-rose-100 bg-rose-50/40">
+            <td class="py-2 px-2 font-mono text-xs text-slate-500 whitespace-nowrap">${o.origStart ? o.origStart + '–' + o.origEnd : '—'}</td>
+            <td class="py-2 px-2 text-xs font-semibold text-rose-700 whitespace-nowrap">未排入</td>
+            <td class="py-2 px-2 text-xs font-medium text-rose-900">${o.title}（${o.remainingDuration} 分）</td>
+            <td class="py-2 px-2 text-[11px] whitespace-nowrap"><span class="px-2 py-0.5 rounded bg-rose-200 text-rose-800 font-semibold">待人工決定</span></td>
+          </tr>
+        `);
+      });
+
+      container.innerHTML = `
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase">
+              <th class="py-2 px-2">原時段</th>
+              <th class="py-2 px-2">調整後</th>
+              <th class="py-2 px-2">事項名稱</th>
+              <th class="py-2 px-2">狀態</th>
+            </tr>
+          </thead>
+          <tbody>${rows.join('')}</tbody>
+        </table>
+      `;
+    }
+
+    function renderValidator(res) {
+      const c = res.checks;
+      const items = [
+        {
+          ok: c.overlapCount === 0,
+          title: '時間重疊檢查',
+          detail: c.overlapCount === 0 ? '全時段 0 處重疊衝突' : `發現 ${c.overlapCount} 處重疊：${c.overlapPairs.join('、')}`
+        },
+        {
+          ok: c.fixedKept === c.fixedTotal,
+          title: '固定課程與用餐保留',
+          detail: `${c.fixedKept}/${c.fixedTotal} 項鎖定時段完整保留`
+        },
+        {
+          ok: c.breakViolations === 0,
+          title: '休息緩衝保護（≥ 10 分）',
+          detail: c.breakViolations === 0 ? `最短工作間隔 ${c.minBreakObserved} 分鐘` : `有 ${c.breakViolations} 處間隔不足 10 分鐘`
+        },
+        {
+          ok: c.urgentMet === c.urgentTotal,
+          title: '近期截止日檢查',
+          detail: c.urgentTotal > 0 ? `${c.urgentMet}/${c.urgentTotal} 項急件於期限前完成` : '目前無急件截止日'
+        }
+      ];
+
+      document.getElementById('validator-report').innerHTML = items.map(it => `
+        <div class="flex items-start gap-2.5 p-2.5 rounded-xl border ${it.ok ? 'bg-emerald-50/70 border-emerald-200' : 'bg-rose-50 border-rose-200'}">
+          <i data-lucide="${it.ok ? 'check-circle-2' : 'alert-triangle'}" class="w-4 h-4 mt-0.5 shrink-0 ${it.ok ? 'text-emerald-600' : 'text-rose-600'}"></i>
+          <div>
+            <div class="text-xs font-bold ${it.ok ? 'text-emerald-900' : 'text-rose-900'}">${it.title}</div>
+            <div class="text-[11px] ${it.ok ? 'text-emerald-700' : 'text-rose-700'} mt-0.5">${it.detail}</div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function renderOverflowPanel(res) {
+      const badge = document.getElementById('overflow-badge');
+      const panel = document.getElementById('overflow-panel');
+      badge.textContent = String(res.overflow.length);
+
+      if (res.overflow.length === 0) {
+        badge.className = 'px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-700';
+        panel.innerHTML = `
+          <div class="p-4 rounded-xl bg-slate-50 border border-dashed border-slate-200 text-center">
+            <p class="text-xs font-medium text-slate-600">目前沒有排不下的任務</p>
+            <p class="text-[11px] text-slate-400 mt-1">點擊上方「模擬插入 16:00 社團會議」即可測試溢位人機協作流程。</p>
+          </div>
+        `;
+        return;
+      }
+
+      const tomorrowKey = addDaysKey(state.selectedDate, 1);
+      badge.className = 'px-2 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-700';
+      panel.innerHTML = res.overflow.map(o => `
+        <div class="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2.5 animate-slide-in">
+          <div>
+            <div class="text-xs font-bold text-slate-900">${o.title}</div>
+            <div class="text-[11px] text-slate-600 mt-0.5">需 ${o.remainingDuration} 分鐘 ・ 截止 ${formatDeadline(o.deadline)}</div>
+            <div class="text-[11px] text-amber-800 mt-1">${o.reason}</div>
+          </div>
+          <div class="flex flex-col gap-1.5">
+            <button data-decision="defer" data-task-id="${o.id}" type="button" class="w-full px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold text-left flex items-center justify-between">
+              <span>整段順延至明日（${formatShortDate(tomorrowKey)}）</span>
+              <span class="text-[10px] bg-white/20 px-1.5 py-0.5 rounded">推薦</span>
+            </button>
+            <button data-decision="split" data-task-id="${o.id}" type="button" class="w-full px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-xs font-medium text-left">
+              允許拆分（先填入今日剩餘空檔）
+            </button>
+            <button data-decision="drop" data-task-id="${o.id}" type="button" class="w-full px-3 py-1.5 rounded-lg bg-white hover:bg-rose-50 border border-slate-200 text-slate-500 hover:text-rose-700 text-xs font-medium text-left">
+              暫時忽略／自行處理
+            </button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function renderDecisionsLog(day) {
+      const card = document.getElementById('decisions-log-card');
+      const container = document.getElementById('decisions-log');
+      if (day.decisionsLog.length === 0) {
+        card.classList.add('hidden');
+        return;
+      }
+      card.classList.remove('hidden');
+      container.innerHTML = day.decisionsLog.map(msg => `
+        <div class="flex items-start gap-1.5">
+          <span class="text-emerald-600">•</span>
+          <span>${msg}</span>
+        </div>
+      `).join('');
+    }
+
+    // ==================== DYNAMIC WEEKLY REVIEW ====================
+    function computeWeeklyStats() {
+      const weekKeys = getWeekKeysFromMonday(state.weekMonday);
+      let totalTasks = 0;
+      let completedTasks = 0;
+      let totalPlannedMin = 0;
+      let totalCompletedMin = 0;
+      let totalDisruptions = 0;
+      let totalOverflow = 0;
+      let longTasksCount = 0;
+
+      let riskiestDay = null;
+      let riskiestScore = -1;
+
+      const daily = weekKeys.map(k => {
+        const d = ensureDay(k);
+        const res = runSchedulerForDay(k);
+        const tCount = d.tasks.length;
+        const cCount = d.tasks.filter(t => t.completed).length;
+        const pMin = d.tasks.reduce((sum, t) => sum + (Number(t.duration) || 0), 0);
+        const cMin = d.tasks.filter(t => t.completed).reduce((sum, t) => sum + (Number(t.duration) || 0), 0);
+        const longInDay = d.tasks.filter(t => (Number(t.duration) || 0) >= 60).length;
+
+        totalTasks += tCount;
+        completedTasks += cCount;
+        totalPlannedMin += pMin;
+        totalCompletedMin += cMin;
+        totalDisruptions += d.disruptions.length;
+        totalOverflow += res.overflow.length;
+        longTasksCount += longInDay;
+
+        const incompleteCount = tCount - cCount;
+        const riskScore = res.overflow.length * 3 + d.disruptions.length * 2 + incompleteCount;
+        if (riskScore > riskiestScore && tCount > 0) {
+          riskiestScore = riskScore;
+          riskiestDay = { key: k, label: `${getWeekdayShort(k)}（${formatShortDate(k)}）`, overflow: res.overflow.length, disruptions: d.disruptions.length, incomplete: incompleteCount };
+        }
+
+        return {
+          key: k,
+          label: getWeekdayShort(k),
+          display: `${formatShortDate(k)} ${getWeekdayShort(k)}`,
+          tCount,
+          cCount,
+          pct: tCount > 0 ? Math.round((cCount / tCount) * 100) : 0,
+          plannedHrs: Number((pMin / 60).toFixed(1)),
+          completedHrs: Number((cMin / 60).toFixed(1)),
+          disruptions: d.disruptions.length,
+          overflow: res.overflow.length
+        };
+      });
+
+      return {
+        daily,
+        totalTasks,
+        completedTasks,
+        completionRate: totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0,
+        totalPlannedHrs: (totalPlannedMin / 60).toFixed(1),
+        totalCompletedHrs: (totalCompletedMin / 60).toFixed(1),
+        totalDisruptions,
+        totalOverflow,
+        longTasksCount,
+        riskiestDay
+      };
+    }
+
+    function renderWeeklyReview() {
+      const ws = computeWeeklyStats();
+
+      // KPIs
+      document.getElementById('weekly-kpi-grid').innerHTML = `
+        <div class="p-4 rounded-xl bg-slate-50 border border-slate-200">
+          <p class="text-xs text-slate-500">本週任務完成率</p>
+          <p class="text-2xl font-bold text-slate-900 mt-1">${ws.completionRate}%</p>
+          <p class="text-xs text-emerald-600 mt-1">已完成 ${ws.completedTasks} / ${ws.totalTasks} 項任務</p>
+        </div>
+        <div class="p-4 rounded-xl bg-slate-50 border border-slate-200">
+          <p class="text-xs text-slate-500">實際專注完成時數</p>
+          <p class="text-2xl font-bold text-indigo-600 mt-1">${ws.totalCompletedHrs} 小時</p>
+          <p class="text-xs text-slate-600 mt-1">原定總計畫 ${ws.totalPlannedHrs} 小時</p>
+        </div>
+        <div class="p-4 rounded-xl bg-slate-50 border border-slate-200">
+          <p class="text-xs text-slate-500">最需注意／高風險日期</p>
+          <p class="text-2xl font-bold text-amber-600 mt-1">${ws.riskiestDay ? ws.riskiestDay.label : '目前良好'}</p>
+          <p class="text-xs text-slate-600 mt-1">本週突發 ${ws.totalDisruptions} 次・溢位 ${ws.totalOverflow} 項</p>
+        </div>
+      `;
+
+      // Dynamic suggestions
+      const suggestions = [];
+      if (ws.riskiestDay) {
+        suggestions.push({
+          icon: 'calendar-plus',
+          cls: 'bg-indigo-50/60 border-indigo-100 text-indigo-600',
+          title: `預留 ${ws.riskiestDay.label} 機動緩衝：`,
+          body: `這一天目前有 ${ws.riskiestDay.incomplete} 項未完成${ws.riskiestDay.disruptions > 0 ? `、${ws.riskiestDay.disruptions} 次突發事件` : ''}${ws.riskiestDay.overflow > 0 ? `與 ${ws.riskiestDay.overflow} 項溢位任務` : ''}，建議下週同一時段先保留 60 分鐘空白緩衝。`
+        });
+      }
+      if (ws.longTasksCount >= 3) {
+        suggestions.push({
+          icon: 'book-open',
+          cls: 'bg-emerald-50/60 border-emerald-100 text-emerald-600',
+          title: '大型任務提前拆段：',
+          body: `本週有 ${ws.longTasksCount} 項任務預估超過 60 分鐘，建議在「新增待辦」時勾選允許拆分，或拆成 30–45 分鐘小段分散至較空閒的日期。`
+        });
+      }
+      if (ws.completionRate < 70 && ws.totalTasks > 0) {
+        suggestions.push({
+          icon: 'target',
+          cls: 'bg-amber-50/60 border-amber-100 text-amber-600',
+          title: '適度精簡每日待辦總量：',
+          body: `目前本週完成率為 ${ws.completionRate}%，建議下週每日安排的總預估時間下修約 15%–20%，優先確保高重要性任務達標。`
+        });
+      } else {
+        suggestions.push({
+          icon: 'coffee',
+          cls: 'bg-emerald-50/60 border-emerald-100 text-emerald-600',
+          title: '維持休息間隔與節奏：',
+          body: `目前本週完成率達 ${ws.completionRate}%，節奏穩定！建議持續保留 10 分鐘以上任務間隔與睡前緩衝，避免過度緊湊。`
+        });
+      }
+
+      document.getElementById('weekly-suggestions').innerHTML = suggestions.map(s => `
+        <li class="flex items-start gap-2.5 p-3 rounded-xl border ${s.cls.split(' ').slice(0, 2).join(' ')}">
+          <i data-lucide="${s.icon}" class="w-4 h-4 ${s.cls.split(' ')[2]} mt-0.5 shrink-0"></i>
+          <span><strong>${s.title}</strong>${s.body}</span>
+        </li>
+      `).join('');
+
+      // 7-day breakdown table
+      document.getElementById('weekly-breakdown-body').innerHTML = ws.daily.map(d => `
+        <tr class="border-b border-slate-100 hover:bg-slate-50 ${d.key === TODAY_KEY ? 'bg-indigo-50/40' : ''}">
+          <td class="py-2.5 px-4 text-xs font-semibold text-slate-900 whitespace-nowrap">
+            ${d.display}
+            ${d.key === TODAY_KEY ? '<span class="ml-1.5 px-1.5 py-0.5 rounded bg-indigo-600 text-white text-[10px]">今日</span>' : ''}
+          </td>
+          <td class="py-2.5 px-3">
+            <div class="flex items-center gap-2">
+              <div class="w-20 h-2 bg-slate-200 rounded-full overflow-hidden">
+                <div class="h-full ${d.pct >= 80 ? 'bg-emerald-500' : d.pct >= 40 ? 'bg-indigo-500' : 'bg-amber-500'}" style="width: ${d.pct}%"></div>
+              </div>
+              <span class="text-xs font-semibold text-slate-700">${d.cCount}/${d.tCount}（${d.pct}%）</span>
+            </div>
+          </td>
+          <td class="py-2.5 px-3 text-xs text-slate-600 whitespace-nowrap">${d.completedHrs} / ${d.plannedHrs} 小時</td>
+          <td class="py-2.5 px-3 text-xs whitespace-nowrap">
+            ${d.disruptions > 0 || d.overflow > 0
+              ? `<span class="text-rose-600 font-medium">突發 ${d.disruptions} / 溢位 ${d.overflow}</span>`
+              : `<span class="text-emerald-600">正常</span>`}
+          </td>
+          <td class="py-2.5 px-4 text-right">
+            <button data-jump-date="${d.key}" type="button" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-indigo-600 hover:text-white text-slate-700 text-xs font-medium transition-colors">
+              檢視／編輯
+            </button>
+          </td>
+        </tr>
+      `).join('');
+
+      if (state.activeTab === 'weekly') {
+        renderWeeklyChart(ws);
+      }
+    }
+
+    function renderWeeklyChart(ws) {
+      const ctx = document.getElementById('weeklyChart');
+      if (!ctx || typeof Chart === 'undefined') return;
+      if (state.weeklyChartInstance) {
+        state.weeklyChartInstance.destroy();
+      }
+      state.weeklyChartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: ws.daily.map(d => `${d.label}\n${formatShortDate(d.key)}`),
+          datasets: [
+            {
+              label: '原定計畫（小時）',
+              data: ws.daily.map(d => d.plannedHrs),
+              backgroundColor: 'rgba(148, 163, 184, 0.5)',
+              borderColor: 'rgb(100, 116, 139)',
+              borderWidth: 1,
+              borderRadius: 6
+            },
+            {
+              label: '實際完成（小時）',
+              data: ws.daily.map(d => d.completedHrs),
+              backgroundColor: 'rgba(79, 70, 229, 0.85)',
+              borderColor: 'rgb(67, 56, 202)',
+              borderWidth: 1,
+              borderRadius: 6
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              position: 'top',
+              labels: { font: { family: 'Inter, Noto Sans TC', size: 12 } }
+            }
+          },
+          scales: {
+            y: {
+              beginAtZero: true,
+              title: { display: true, text: '小時' }
+            }
+          }
+        }
+      });
+    }
+
+    // ==================== NATURAL LANGUAGE QUICK PARSER ====================
+    function parseNaturalLanguageDisruption(text) {
+      const clean = text.trim();
+      if (!clean) return null;
+
+      let startHour = null;
+      let startMin = 0;
+
+      const hhmmMatch = clean.match(/(\d{1,2})\s*[:：]\s*(\d{2})/);
+      const chineseTimeMatch = clean.match(/(早上|上午|中午|下午|晚上)?\s*(\d{1,2})\s*點(?:\s*(半|\d{1,2}\s*分?))?/);
+
+      if (hhmmMatch) {
+        startHour = parseInt(hhmmMatch[1], 10);
+        startMin = parseInt(hhmmMatch[2], 10);
+      } else if (chineseTimeMatch) {
+        const period = chineseTimeMatch[1] || '';
+        startHour = parseInt(chineseTimeMatch[2], 10);
+        if (chineseTimeMatch[3] === '半') startMin = 30;
+        else if (chineseTimeMatch[3]) startMin = parseInt(chineseTimeMatch[3], 10);
+        if ((period === '下午' || period === '晚上') && startHour < 12) startHour += 12;
+      }
+
+      if (startHour === null || startHour < 0 || startHour > 23) return null;
+
+      let durationMin = 60;
+      const hourDur = clean.match(/(\d+(?:\.\d+)?)\s*(?:小時|hr|h)/i);
+      const minDur = clean.match(/(\d+)\s*(?:分鐘|分|min|m)/i);
+      if (hourDur) durationMin = Math.round(parseFloat(hourDur[1]) * 60);
+      else if (minDur && (!chineseTimeMatch || clean.indexOf(minDur[0]) !== chineseTimeMatch.index)) {
+        durationMin = parseInt(minDur[1], 10);
+      }
+      durationMin = Math.max(15, Math.min(240, durationMin));
+
+      const sTotal = startHour * 60 + startMin;
+      const eTotal = Math.min(23 * 60, sTotal + durationMin);
+
+      let title = clean
+        .replace(/(\d{1,2})\s*[:：]\s*(\d{2})/g, '')
+        .replace(/(早上|上午|中午|下午|晚上)?\s*\d{1,2}\s*點(?:\s*(半|\d{1,2}\s*分?))?/g, '')
+        .replace(/(\d+(?:\.\d+)?)\s*(?:小時|hr|h)/gi, '')
+        .replace(/(\d+)\s*(?:分鐘|min|m)/gi, '')
+        .replace(/[，,、。開要]/g, ' ')
+        .trim();
+      if (!title) title = '臨時新增事項';
+
+      return { title, start: toHHMM(sTotal), end: toHHMM(eTotal) };
+    }
+
+    // ==================== EVENT HANDLERS ====================
+    function switchTab(tab) {
+      state.activeTab = tab;
+      ['reschedule', 'weekly'].forEach(id => {
+        const view = document.getElementById(`view-${id}`);
+        const btn = document.getElementById(`tab-${id}`);
+        if (id === tab) {
+          view.classList.remove('hidden');
+          btn.className = 'tab-btn-active px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-colors whitespace-nowrap';
+        } else {
+          view.classList.add('hidden');
+          btn.className = 'tab-btn-inactive px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-colors whitespace-nowrap';
+        }
+      });
+      if (tab === 'weekly') {
+        setTimeout(() => renderWeeklyChart(computeWeeklyStats()), 50);
+      }
+      if (window.lucide) lucide.createIcons();
+    }
+
+    document.getElementById('tab-reschedule').addEventListener('click', () => switchTab('reschedule'));
+    document.getElementById('tab-weekly').addEventListener('click', () => switchTab('weekly'));
+
+    document.getElementById('btn-prev-week').addEventListener('click', () => {
+      state.weekMonday = addDaysKey(state.weekMonday, -7);
+      state.selectedDate = state.weekMonday;
+      renderAll();
+    });
+
+    document.getElementById('btn-next-week').addEventListener('click', () => {
+      state.weekMonday = addDaysKey(state.weekMonday, 7);
+      state.selectedDate = state.weekMonday;
+      renderAll();
+    });
+
+    document.getElementById('today-override-input').addEventListener('change', e => {
+      const val = e.target.value;
+      if (!val || !/^\d{4}-\d{2}-\d{2}$/.test(val)) return;
+      TODAY_KEY = val;
+      state.selectedDate = val;
+      state.weekMonday = getMondayKey(val);
+      ensureDay(val);
+      saveState();
+      renderAll();
+      showToast(`已將今日日期設定為 ${formatDisplayDate(val)}`, 'success');
+    });
+
+    document.getElementById('btn-jump-today').addEventListener('click', () => {
+      state.selectedDate = TODAY_KEY;
+      state.weekMonday = getMondayKey(TODAY_KEY);
+      renderAll();
+      showToast(`已切換回今日（${formatShortDate(TODAY_KEY)}）`, 'info');
+    });
+
+    document.getElementById('view-mode-timeline').addEventListener('click', () => {
+      state.viewMode = 'timeline';
+      document.getElementById('timeline-container').classList.remove('hidden');
+      document.getElementById('diff-table-container').classList.add('hidden');
+      document.getElementById('view-mode-timeline').className = 'px-2.5 py-1 rounded-md bg-white text-slate-900 shadow-sm';
+      document.getElementById('view-mode-diff').className = 'px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900';
+    });
+
+    document.getElementById('view-mode-diff').addEventListener('click', () => {
+      state.viewMode = 'diff';
+      document.getElementById('timeline-container').classList.add('hidden');
+      document.getElementById('diff-table-container').classList.remove('hidden');
+      document.getElementById('view-mode-diff').className = 'px-2.5 py-1 rounded-md bg-white text-slate-900 shadow-sm';
+      document.getElementById('view-mode-timeline').className = 'px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900';
+    });
+
+    document.getElementById('btn-preset-club').addEventListener('click', () => {
+      const day = getCurrentDay();
+      const exists = day.disruptions.some(d => d.start === '16:00' && d.end === '17:00');
+      if (exists) {
+        showToast('16:00–17:00 臨時社團籌備會議已在行程中', 'info');
+        return;
+      }
+      day.disruptions.push({
+        id: 'd_' + Date.now(),
+        title: '臨時社團籌備會議',
+        start: '16:00',
+        end: '17:00'
+      });
+      saveState();
+      renderAll();
+      showToast('已插入「臨時社團籌備會議」並完成自動重排與衝突檢查！', 'success');
+    });
+
+    document.getElementById('btn-reset-demo').addEventListener('click', () => {
+      state.days[state.selectedDate] = createSeededDayRecord(state.selectedDate, true);
+      document.getElementById('nl-input').value = '';
+      saveState();
+      renderAll();
+      showToast(`已重設 ${formatShortDate(state.selectedDate)} 的基準課表與待辦`, 'info');
+    });
+
+    document.getElementById('btn-nl-parse').addEventListener('click', () => {
+      const text = document.getElementById('nl-input').value;
+      const parsed = parseNaturalLanguageDisruption(text);
+      if (!parsed) {
+        showToast('無法辨識時間，請試著輸入如「16:00 臨時社團會議 1 小時」', 'warning');
+        return;
+      }
+      document.getElementById('disrupt-title').value = parsed.title;
+      document.getElementById('disrupt-start').value = parsed.start;
+      document.getElementById('disrupt-end').value = parsed.end;
+      getCurrentDay().disruptions.push({
+        id: 'd_' + Date.now(),
+        title: parsed.title,
+        start: parsed.start,
+        end: parsed.end
+      });
+      document.getElementById('nl-input').value = '';
+      saveState();
+      renderAll();
+      showToast(`已解析並插入：${parsed.title}（${parsed.start}–${parsed.end}）`, 'success');
+    });
+
+    document.getElementById('btn-add-disruption').addEventListener('click', () => {
+      const title = document.getElementById('disrupt-title').value.trim() || '臨時突發事件';
+      const start = document.getElementById('disrupt-start').value;
+      const end = document.getElementById('disrupt-end').value;
+      if (!start || !end || toMin(end) <= toMin(start)) {
+        showToast('請確認結束時間晚於開始時間', 'error');
+        return;
+      }
+      getCurrentDay().disruptions.push({
+        id: 'd_' + Date.now(),
+        title,
+        start,
+        end
+      });
+      saveState();
+      renderAll();
+      showToast(`已插入「${title}」並重新排程`, 'success');
+    });
+
+    document.getElementById('btn-toggle-fixed-form').addEventListener('click', () => {
+      document.getElementById('form-add-fixed').classList.toggle('hidden');
+    });
+    document.getElementById('btn-cancel-fixed').addEventListener('click', () => {
+      document.getElementById('form-add-fixed').classList.add('hidden');
+    });
+    document.getElementById('btn-toggle-task-form').addEventListener('click', () => {
+      const form = document.getElementById('form-add-task');
+      form.classList.toggle('hidden');
+      const dl = document.getElementById('task-deadline');
+      if (dl) dl.value = `${addDaysKey(state.selectedDate, 1)}T23:59`;
+    });
+    document.getElementById('btn-cancel-task').addEventListener('click', () => {
+      document.getElementById('form-add-task').classList.add('hidden');
+    });
+    document.getElementById('task-deadline').addEventListener('change', e => {
+      e.target.dataset.touched = '1';
+    });
+
+    document.getElementById('form-add-fixed').addEventListener('submit', e => {
+      e.preventDefault();
+      const title = document.getElementById('fixed-title').value.trim();
+      const start = document.getElementById('fixed-start').value;
+      const end = document.getElementById('fixed-end').value;
+      const category = document.getElementById('fixed-category').value;
+      if (toMin(end) <= toMin(start)) {
+        showToast('固定時段結束時間需晚於開始時間', 'error');
+        return;
+      }
+      getCurrentDay().fixedBlocks.push({ id: 'f_' + Date.now(), title, start, end, category });
+      e.target.reset();
+      e.target.classList.add('hidden');
+      saveState();
+      renderAll();
+      showToast(`已鎖定「${title}」並完成重排`, 'success');
+    });
+
+    document.getElementById('form-add-task').addEventListener('submit', e => {
+      e.preventDefault();
+      const title = document.getElementById('task-title').value.trim();
+      const duration = parseInt(document.getElementById('task-duration').value, 10) || 30;
+      const priority = document.getElementById('task-priority').value;
+      const deadlineInput = document.getElementById('task-deadline');
+      const deadline = deadlineInput.value;
+      const splittable = document.getElementById('task-splittable').checked;
+      getCurrentDay().tasks.push({
+        id: 't_' + Date.now(),
+        title,
+        duration,
+        priority,
+        deadline,
+        splittable,
+        completed: false,
+        origStart: null,
+        origEnd: null
+      });
+      e.target.reset();
+      delete deadlineInput.dataset.touched;
+      e.target.classList.add('hidden');
+      saveState();
+      renderAll();
+      showToast(`已新增待辦「${title}」並重新排程`, 'success');
+    });
+
+    // Delegated changes (task completion checkbox)
+    document.addEventListener('change', e => {
+      const cb = e.target.closest('[data-toggle-complete]');
+      if (cb) {
+        const id = cb.getAttribute('data-toggle-complete');
+        const task = getCurrentDay().tasks.find(t => t.id === id);
+        if (task) {
+          task.completed = cb.checked;
+          saveState();
+          renderAll();
+          showToast(task.completed ? `已完成「${task.title}」` : `已取消完成「${task.title}」`, 'success');
+        }
+      }
+    });
+
+    // Delegated clicks
+    document.addEventListener('click', e => {
+      const dayBtn = e.target.closest('[data-select-date]');
+      if (dayBtn) {
+        state.selectedDate = dayBtn.getAttribute('data-select-date');
+        state.weekMonday = getMondayKey(state.selectedDate);
+        renderAll();
+        return;
+      }
+
+      const jumpBtn = e.target.closest('[data-jump-date]');
+      if (jumpBtn) {
+        state.selectedDate = jumpBtn.getAttribute('data-jump-date');
+        state.weekMonday = getMondayKey(state.selectedDate);
+        switchTab('reschedule');
+        renderAll();
+        return;
+      }
+
+      const rmFixed = e.target.closest('[data-remove-fixed]');
+      if (rmFixed) {
+        const id = rmFixed.getAttribute('data-remove-fixed');
+        const day = getCurrentDay();
+        day.fixedBlocks = day.fixedBlocks.filter(f => f.id !== id);
+        saveState();
+        renderAll();
+        showToast('已移除固定時段並重新排程', 'info');
+        return;
+      }
+
+      const rmTask = e.target.closest('[data-remove-task]');
+      if (rmTask) {
+        const id = rmTask.getAttribute('data-remove-task');
+        const day = getCurrentDay();
+        day.tasks = day.tasks.filter(t => t.id !== id);
+        day.deferredTaskIds = day.deferredTaskIds.filter(x => x !== id);
+        day.droppedTaskIds = day.droppedTaskIds.filter(x => x !== id);
+        day.splitAllowedIds = day.splitAllowedIds.filter(x => x !== id);
+        saveState();
+        renderAll();
+        showToast('已刪除待辦任務', 'info');
+        return;
+      }
+
+      const rmDisrupt = e.target.closest('[data-remove-disruption]');
+      if (rmDisrupt) {
+        const id = rmDisrupt.getAttribute('data-remove-disruption');
+        const day = getCurrentDay();
+        day.disruptions = day.disruptions.filter(d => d.id !== id);
+        saveState();
+        renderAll();
+        showToast('已移除突發事件並重新排程', 'info');
+        return;
+      }
+
+      const decBtn = e.target.closest('[data-decision]');
+      if (decBtn) {
+        const action = decBtn.getAttribute('data-decision');
+        const taskId = decBtn.getAttribute('data-task-id');
+        const day = getCurrentDay();
+        const task = day.tasks.find(t => t.id === taskId);
+        if (!task) return;
+
+        if (action === 'defer') {
+          if (!day.deferredTaskIds.includes(taskId)) {
+            day.deferredTaskIds.push(taskId);
+            const tomorrowKey = addDaysKey(state.selectedDate, 1);
+            const tomorrow = ensureDay(tomorrowKey);
+            tomorrow.tasks.push({
+              ...task,
+              id: `t_def_${Date.now()}`,
+              completed: false,
+              origStart: null,
+              origEnd: null
+            });
+            day.decisionsLog.push(`將「${task.title}」整段順延至明日（${formatShortDate(tomorrowKey)}）`);
+            showToast(`已將「${task.title}」移入 ${formatShortDate(tomorrowKey)} 的待辦清單`, 'success');
+          }
+        } else if (action === 'split') {
+          if (!day.splitAllowedIds.includes(taskId)) day.splitAllowedIds.push(taskId);
+          day.decisionsLog.push(`允許拆分「${task.title}」，優先填入今日剩餘空檔`);
+          showToast(`已允許拆分「${task.title}」並重新排程`, 'success');
+        } else if (action === 'drop') {
+          if (!day.droppedTaskIds.includes(taskId)) day.droppedTaskIds.push(taskId);
+          day.decisionsLog.push(`將「${task.title}」標記為自行處理`);
+          showToast(`已將「${task.title}」移出今日排程`, 'info');
+        }
+        saveState();
+        renderAll();
+      }
+    });
+
+    // Initial render
+    renderAll();
+  </script>
+</body>
+</html>
